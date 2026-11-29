@@ -1477,11 +1477,12 @@ async function saveAutoLoginNow() {
     enabled: !!$("#autoLoginToggle")?.checked,
     username: ($("#autoLoginNick")?.value || "").trim(),
     password: $("#autoLoginPass")?.value || "",
+    serverAuth: !!$("#serverAuthToggle")?.checked,
   };
   const res = await launcher.autoLoginSave(cfg);
   const st = $("#autoLoginStatus");
   if (st) st.textContent = res.ok
-    ? (cfg.enabled && cfg.username && cfg.password ? "✔ Сохранено — при старте выполнится автовход." : "Сохранено. Для автовхода заполните ник и пароль.")
+    ? (cfg.enabled && cfg.username && cfg.password ? "✔ Сохранено — при старте выполнится автовход." : "✔ Сохранено.")
     : "✖ " + (res.error || "Ошибка сохранения");
 }
 
@@ -1493,6 +1494,7 @@ function initAutoLoginUI() {
     fields.classList.toggle("is-hidden", !toggle.checked);
     scheduleAutoLoginSave();
   });
+  $("#serverAuthToggle")?.addEventListener("change", () => { clickSound(600); scheduleAutoLoginSave(); });
   $("#autoLoginNick")?.addEventListener("input", scheduleAutoLoginSave);
   $("#autoLoginPass")?.addEventListener("input", scheduleAutoLoginSave);
   (async () => {
@@ -1501,6 +1503,7 @@ function initAutoLoginUI() {
       if (!cfg || !cfg.ok) return;
       toggle.checked = !!cfg.enabled;
       fields.classList.toggle("is-hidden", !cfg.enabled);
+      $("#serverAuthToggle").checked = !!cfg.serverAuth;
       if (cfg.username) $("#autoLoginNick").value = cfg.username;
       if (cfg.password) $("#autoLoginPass").value = cfg.password;
       const st = $("#autoLoginStatus");

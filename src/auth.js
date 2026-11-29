@@ -45,10 +45,11 @@ class Auth {
     this.autoLoginFile = path.join(dir, 'autologin.json');
   }
 
-  /** Настройки автовхода: { enabled, username, password }. Пароль расшифровывается
-   *  только в main-процессе; при недоступном safeStorage — fallback открытым текстом. */
+  /** Настройки автовхода: { enabled, username, password, serverAuth }. Пароль
+   *  расшифровывается только в main-процессе; при недоступном safeStorage —
+   *  fallback открытым текстом. */
   readAutoLogin() {
-    const empty = { enabled: false, username: '', password: '' };
+    const empty = { enabled: false, username: '', password: '', serverAuth: false };
     try {
       const d = JSON.parse(fs.readFileSync(this.autoLoginFile, 'utf8'));
       let password = '';
@@ -59,12 +60,16 @@ class Auth {
       } else if (typeof d.password === 'string') {
         password = d.password;
       }
-      return { enabled: !!d.enabled, username: d.username || '', password };
+      return { enabled: !!d.enabled, username: d.username || '', password, serverAuth: !!d.serverAuth };
     } catch { return empty; }
   }
 
   writeAutoLogin(cfg) {
-    const d = { enabled: !!cfg.enabled, username: String(cfg.username || '') };
+    const d = {
+      enabled: !!cfg.enabled,
+      username: String(cfg.username || ''),
+      serverAuth: !!cfg.serverAuth,
+    };
     if (cfg.password) {
       if (safeStorage && safeStorage.isEncryptionAvailable && safeStorage.isEncryptionAvailable()) {
         try {

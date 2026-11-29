@@ -68,7 +68,7 @@
           <div class="news-card__title" id="newsTitle">Minecraft 1.21 — Tricky Trials</div>
           <div class="news-card__dots" id="newsDots"></div>
         </div>
-        <div class="version-label">v1.1.4 • EPIC Launcher</div>
+        <div class="version-label">v1.1.5 • EPIC Launcher</div>
       </div>
     </aside>
 
@@ -404,6 +404,10 @@
               <label class="autologin-row" title="Автоматическая регистрация и вход при запуске лаунчера">
                 <input type="checkbox" id="autoLoginToggle"/>
                 <span>🤖 Автовход — авто-регистрация и вход при старте</span>
+              </label>
+              <label class="autologin-row" title="После подключения к серверу автоматически отправить в чат /login <пароль> (плагины AuthMe и др.)">
+                <input type="checkbox" id="serverAuthToggle"/>
+                <span>🔑 Авто-вход на сервере — команда /login в чат</span>
               </label>
               <div class="autologin-fields is-hidden" id="autoLoginFields">
                 <input class="input input--jvm" id="autoLoginNick" placeholder="Ник EPIC account" maxlength="16" spellcheck="false"/>
