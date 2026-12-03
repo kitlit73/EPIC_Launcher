@@ -19,7 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const { smartFetch } = require('./net');
 
-const DEFAULT_API_URL = 'https://epic-launcher-server.relaxdev.ru';
+const DEFAULT_API_URL = 'https://epic-launcher-server-main.layero.app';
 
 // Читаем EPIC_API_URL из корневого .env (если задан) — так же, как раньше
 // читался DATABASE_URL. Значение в .env перекрывает дефолт, переменная

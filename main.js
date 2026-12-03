@@ -24,6 +24,7 @@ const { buildArgs, launch } = require('./src/launcher');
 const { installLoader } = require('./src/loaders');
 const instances = require('./src/instances');
 const { smartFetch } = require('./src/net');
+const { scheduleServerAuth } = require('./src/serverauth');
 
 // Новости сервера: JSON-файл по прямой ссылке (Raw) на GitHub.
 const NEWS_URL = 'https://raw.githubusercontent.com/kitlit73/epic-launcher-news/main/news.json';
@@ -548,22 +549,23 @@ ipcMain.handle('game:launch', async (_e, opts) => {
       serverIp: serverHost, serverPort, librariesDir: libsDir,
     });
 
-    currentChild = launch(cmd, gameDir,
-      text => send('game:log', text.slice(0, 2000)),
-      ({ code, error }) => {
-        currentChild = null;
-        send('game:exit', { code, error: error || null });
-      });
+currentChild = launch(cmd, gameDir,
+  text => send('game:log', text.slice(0, 2000)),
+  ({ code, error }) => {
+    currentChild = null;
+    send('game:exit', { code, error: error || null });
+  });
 
-    // Авто-вход на сервере: /login <пароль> в чат (если включено в настройках)
-    if (serverHost) {
-      try {
-        const cfg = auth.holder.readAutoLogin();
-        if (cfg.serverAuth && cfg.password) {
-          scheduleServerAuth(cfg.password, serverHost, serverPort);
-        }
-      } catch {}
+// Авто-вход на сервере: скрипт сам дождётся окна игры и строки "Connecting to"
+// в файле лога (работает и для ручного подключения через меню мультиплеера)
+if (currentChild) {
+  try {
+    const cfg = auth.holder.readAutoLogin();
+    if (cfg.serverAuth && cfg.password) {
+      scheduleServerAuth(cfg.password, path.join(gameDir, 'logs', 'latest.log'), currentChild.pid);
     }
+  } catch {}
+}
 
     if (instanceId) instances.touch(instanceId);
     send('game:status', { stage: 'Игра запущена!', percent: 100 });
@@ -573,44 +575,6 @@ ipcMain.handle('game:launch', async (_e, opts) => {
     return { ok: false, error: e.message || String(e) };
   }
 });
-
-// Авто-вход на сервере (плагины типа AuthMe): клиент Minecraft не читает
-// stdin, поэтому команда вводится в окно игры: ждём окно "Minecraft*",
-// ждём загрузку мира, открываем чат ('t') и печатаем "/login <пароль>".
-function scheduleServerAuth(password, host, port) {
-  try {
-    const script = [
-      "param($Title,$CmdText,$Delay)",
-      "Add-Type -AssemblyName System.Windows.Forms",
-      "$deadline = (Get-Date).AddSeconds(240)",
-      "$proc = $null",
-      "while ((Get-Date) -lt $deadline -and -not $proc) {",
-      "  $proc = Get-Process | Where-Object { $_.MainWindowTitle -like $Title } | Select-Object -First 1",
-      "  if (-not $proc) { Start-Sleep -Milliseconds 1500 }",
-      "}",
-      "if (-not $proc) { exit 1 }",
-      "Start-Sleep -Seconds $Delay",
-      "$wshell = New-Object -ComObject wscript.shell",
-      "$wshell.AppActivate($proc.Id) | Out-Null",
-      "Start-Sleep -Milliseconds 1000",
-      "[System.Windows.Forms.SendKeys]::SendWait('t')",
-      "Start-Sleep -Milliseconds 600",
-      "$safe = [regex]::Replace($CmdText, '([+^%~(){}\\[\\]])', '{$1}')",
-      "[System.Windows.Forms.SendKeys]::SendWait($safe)",
-      "Start-Sleep -Milliseconds 400",
-      "[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')",
-    ].join('\r\n');
-    const file = path.join(require('os').tmpdir(), 'epic-serverauth.ps1');
-    fs.writeFileSync(file, script, 'utf8');
-    const { spawn } = require('child_process');
-    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file,
-      '-Title', '*Minecraft*', '-CmdText', '/login ' + password, '-Delay', '25'],
-      { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    console.log('[serverauth] /login запланирован для', host + ':' + (port || 25565));
-  } catch (e) {
-    console.warn('[serverauth] не удалось запланировать:', e.message);
-  }
-}
 
 ipcMain.handle('game:kill', async () => {
   if (currentChild && currentChild.pid) {
