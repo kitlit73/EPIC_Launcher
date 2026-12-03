@@ -960,6 +960,9 @@ function setUpdateStatus(text, warn) {
   try {
     const v = await launcher.appVersion();
     $("#updateCurrent").textContent = "v" + v;
+    // версия в левом нижнем углу — из package.json, а не захардкоженная
+    const vl = $(".version-label");
+    if (vl) vl.textContent = "v" + v + " • EPIC Launcher";
   } catch {}
   if (!auto || !auto.checked) return;
   try {
