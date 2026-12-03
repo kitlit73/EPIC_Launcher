@@ -1,20 +1,20 @@
 'use strict';
 /*
- * Авто-вход на сервере (LimboAuth / AuthMe и т.п.), v2.
+ * Авто-вход на сервере (LimboAuth / AuthMe и т.п.), v3.
  *
- *   - СЛЕЖЕНИЕ ЗА ЛОГОМ — в самом лаунчере (Node, опрос каждые 0.5 c):
- *       РАННИЙ СТАРТ: "Connecting to <host>" (любое подключение) → попытки
- *       отправки каждые 0.5 c (до 10): пока мир грузится, MC молча отбрасывает
- *       нажатия (экран загрузки не пропускает ввод — безопасно), как только
- *       лимбо загрузился — первая же попытка логинит, БЕЗ ожидания запроса.
- *       ПРИОРИТЕТ: строка "[CHAT] ... /login|/register" — сервер сам попросил
- *       войти (мир уже загружен) → немедленная отправка.
- *       ДЕТСКТ «Успешный вход» в [CHAT] → глушим все дальнейшие попытки
- *       на 120 c (лишних миганий нет).
- *       FALLBACK: после подключения нет ни запроса, ни успеха 20 c → отправка
- *       всё равно (плагин авторизации без чат-запроса).
- *       Повторный запрос сервера (3 попытки LimboAuth) → повторная
- *       отправка, не чаще раза в 10 c — ретрай при опечатке в пароле.
+ *   - СЛЕЖЕНИЕ ЗА ЛОГОМ — в самом лаунчере (Node, опрос 0.2 c). ОДНА
+ *     отправка на подключение:
+ *       1) "Connecting to <host>" (любое подключение) — сброс состояния.
+ *       2) запрос сервера: "[CHAT] ... /login|/register" (строка запроса
+ *          содержит Auth/>> — СВОИ сообщения вида "<ник> /login ..." не
+ *          триггерят) → ОДНА отправка.
+ *       3) ответ сервера: любая [CHAT]-строка БЕЗ /login (успех, «уже
+ *          авторизованы», ошибка) → ПОЛНАЯ ОСТАНОВКА до следующего
+ *          подключения (никаких повторов, пока игрок общается в чате).
+ *       4) повторный запрос сервера (переспросил = прошлый ввод не прошёл,
+ *          макс. 3 попытки LimboAuth) → ещё одна отправка.
+ *       5) фолбэк: сервер 20 c молчит в чате (плагин без запроса) → одна
+ *          отправка.
  *   - ОТПРАВКА — короткоживущий PowerShell (1-2 c), почти невидимая:
  *     окно игры по PID (MainWindowHandle, иначе самое крупное видимое окно
  *     процесса с заголовком), БЕЗ перехвата фокуса (не дёргает окно, играет
@@ -25,21 +25,21 @@
  *     сборки), мусорный символ раскладки стирается клавишей Backspace
  *     (WM_KEYDOWN VK_BACK, скан 0x0E), текст команды — WM_CHAR юникодом,
  *     отправка — WM_KEYDOWN ENTER со скан-кодом 0x1C. Текст+Backspace+Enter
- *     одним пакетом (~10 мс) — чат виден лишь 2-3 кадра. Повторную отправку
- *     решает state machine лаунчера по новому запросу сервера.
+ *     одним пакетом (~10 мс) — чат виден лишь 2-3 кадра.
  */
 
 const fs = require('fs');
 const path = require('path');
 
-const FALLBACK_WAIT_SEC = 20; // сколько ждём запрос после "Connecting to"
-const SEND_DEDUPE_SEC = 10;   // фолбэк: не раньше 10 c после прошлой отправки
+const FALLBACK_WAIT_SEC = 20; // фолбэк: сервер молчит в чате 20 c → одна отправка
 const SPAWN_RETRIES = 3;
 const POLL_MS = 200;
-const FEEDBACK_WAIT_MS = 2500; // цикл: ждём ответ сервера после попытки
-const EARLY_ATTEMPTS = 6;      // до ~15 c — потом фолбэк
-const SUCCESS_SUPPRESS_SEC = 120; // после «Успешный вход» попытки глушатся
-const PROMPT_GRACE_MS = 1200;  // окно: пусть ответ ранней попытки успеет прийти
+const MAX_SENDS = 3;          // макс. отправок на одно подключение (3 попытки LimboAuth)
+
+// строка-запрос авторизации: [CHAT] + /login|/register + Auth/>> (свои
+// сообщения в чате вида "[CHAT] <ник> /login xxx" не содержат Auth/>>)
+const PROMPT_RE = /\[CHAT\].*\/(?:login|register)/i;
+const PROMPT_EXTRA_RE = /auth|>>/i;
 
 // GLFW-имя (key.keyboard.*) -> { vk, scan } (set 1)
 const GLFW_KEY_MAP = (() => {
@@ -228,10 +228,10 @@ function sendLogin(password, gamePid, chatKey, sendFile) {
 }
 
 /** Слежение за логом игры и авто-отправка "/login <password>".
- *  Ранний старт: попытки сразу после "Connecting to" (пока мир грузится,
- *  MC отбрасывает ввод безопасно). Запрос сервера [CHAT] — немедленная
- *  отправка. «Успешный вход» глушит попытки. Клавиша чата — из options.txt
- *  рядом с logFile (<gameDir>/options.txt). */
+ *  ОДНА отправка на подключение: триггер — запрос сервера "[CHAT] ... /login";
+ *  любой другой ответ сервера в чате — полная остановка до следующего
+ *  подключения; повторный запрос (сервер переспросил) — ретрай, максимум 3.
+ *  Клавиша чата — из options.txt рядом с logFile (<gameDir>/options.txt). */
 function scheduleServerAuth(password, logFile, gamePid) {
   try {
     if (!gamePid) {
@@ -257,29 +257,23 @@ function scheduleServerAuth(password, logFile, gamePid) {
     }
 
     let pos = 0;
-    let lastSentAt = 0;
     let connectAt = 0;
     let lastConnectingAt = 0;
-    let loggedInAt = 0;
-    let lastLoopSendAt = 0;
+    let sendsThisConnection = 0; // отправки на текущее подключение (макс MAX_SENDS)
+    let doneThisConnection = false; // сервер ответил (не запросом) — стоп до переподключения
     let promptPending = false;
-    let loopActive = false;    // цикл ранних попыток после "Connecting to"
-    let attemptsLeft = 0;
     let inflight = null;       // выполняющийся sendLogin — отправки строго по очереди
     let stopped = false;
 
     const alive = () => {
       try { process.kill(gamePid, 0); return true; } catch (e) { return false; }
     };
-    const sinceSend = () => (Date.now() - lastSentAt) / 1000;
-    const sinceSuccess = () => (Date.now() - loggedInAt) / 1000;
-    const stopLoop = () => { loopActive = false; attemptsLeft = 0; };
     // сериализованная отправка: не начинаем новую, пока не отработала прошлая
     const send = (why) => {
       const doSend = () => {
         if (stopped || !alive()) return;
-        lastSentAt = Date.now();
-        dbg('отправка /login (' + why + ')');
+        sendsThisConnection++;
+        dbg('отправка /login (' + why + '), попытка ' + sendsThisConnection + '/' + MAX_SENDS + ' на этом подключении');
         inflight = sendLogin(password, gamePid, chatKey, sendFile).then(() => { inflight = null; });
       };
       if (inflight) { inflight.then(doSend); } else { doSend(); }
@@ -291,7 +285,6 @@ function scheduleServerAuth(password, logFile, gamePid) {
         if (!alive()) {
           dbg('игра закрылась — слежение остановлено');
           stopped = true;
-          stopLoop();
           return;
         }
         if (fs.existsSync(logFile)) {
@@ -304,73 +297,50 @@ function scheduleServerAuth(password, logFile, gamePid) {
               const newPart = chunk.slice(0, cut + 1);
               pos += newPart.length;
               for (const line of newPart.split(/\r?\n/)) {
-                if (line.includes('[CHAT]')) {
-                  // сервер отвечает в чате — цикл ранних попыток завершился,
-                  // дальше диалог ведут обработчик запроса и фолбэк
-                  stopLoop();
-                  if (/Успешный вход|успешно авторизовались|logged in successfully|successfully logged/i.test(line)) {
-                    if (!loggedInAt) dbg('успешный вход зафиксирован — попытки заглушены');
-                    loggedInAt = Date.now();
-                    promptPending = false;
-                    connectAt = 0;
-                  } else if (/\/login|\/register/.test(line)) {
-                    if (!promptPending) dbg('триггер: [CHAT]-запрос авторизации');
-                    promptPending = true;
-                  }
-                } else if (line.includes('Connecting to ')) {
+                if (line.includes('Connecting to ')) {
                   if (!connectAt) dbg('триггер: Connecting to');
                   connectAt = Date.now();
                   if (Date.now() - lastConnectingAt > 3000) {
                     lastConnectingAt = Date.now();
-                    loggedInAt = 0;   // новое подключение — подавление снимаем
+                    // новое подключение: счётчики с нуля
+                    sendsThisConnection = 0;
+                    doneThisConnection = false;
                     promptPending = false;
-                    stopLoop();
-                    loopActive = true;
-                    attemptsLeft = EARLY_ATTEMPTS;
-                    lastLoopSendAt = 0;
-                    dbg('ранний старт: до ' + EARLY_ATTEMPTS + ' попыток, ждём ответ сервера после каждой');
+                    dbg('новое подключение — авто-логин готов (1 отправка)');
+                  }
+                } else if (line.includes('[CHAT]')) {
+                  if (PROMPT_RE.test(line) && PROMPT_EXTRA_RE.test(line)) {
+                    // запрос авторизации от сервера
+                    if (!doneThisConnection && sendsThisConnection < MAX_SENDS) {
+                      if (!promptPending) dbg('триггер: [CHAT]-запрос авторизации');
+                      promptPending = true;
+                    } else if (doneThisConnection) {
+                      dbg('запрос пропущен: вход на этом подключении уже выполнен');
+                    }
+                  } else if (sendsThisConnection > 0) {
+                    // любой другой ответ сервера ПОСЛЕ отправки (успех, «уже
+                    // авторизованы», ошибка) — стоп до следующего подключения
+                    if (!doneThisConnection) dbg('ответ сервера получен — авто-логин завершён (больше не активируется)');
+                    doneThisConnection = true;
+                    promptPending = false;
+                    connectAt = 0;
                   }
                 }
               }
             }
           }
         }
-        // 1) запрос сервера: мир точно загружен — окно благодати (пусть ответ
-        //    от ранней попытки успеет прийти), затем решение
+        // запрос сервера → одна отправка (мир точно загружен, раз чат пришёл)
         if (promptPending) {
           promptPending = false;
           connectAt = 0;
-          setTimeout(() => {
-            if (stopped || !alive()) return;
-            if (sinceSuccess() <= SUCCESS_SUPPRESS_SEC) {
-              dbg('запрос сервера пропущен: вход уже выполнен');
-              return;
-            }
-            if (inflight) {
-              dbg('запрос сервера пропущен: отправка ещё выполняется');
-              return;
-            }
-            send('запрос сервера [CHAT]');
-          }, PROMPT_GRACE_MS);
+          if (!inflight) send('запрос сервера [CHAT]');
         }
-        // 2) цикл ранних попыток: шлём, ждём фидбэк (любая [CHAT]-строка),
-        //    нет фидбэка — мир ещё грузится, пробуем снова
-        else if (loopActive) {
-          if (loggedInAt || !attemptsLeft) {
-            stopLoop();
-          } else if (!inflight && Date.now() - lastLoopSendAt > FEEDBACK_WAIT_MS) {
-            attemptsLeft--;
-            lastLoopSendAt = Date.now();
-            dbg('ранняя попытка (осталось ' + attemptsLeft + ')');
-            send('ранняя попытка');
-          }
-        }
-        // 3) фолбэк: подключение есть, чат молчит (плагин без запроса) — шлём
-        else if (connectAt && (Date.now() - connectAt) / 1000 > FALLBACK_WAIT_SEC) {
+        // фолбэк: сервер молчит в чате (плагин без запроса) — одна отправка
+        else if (connectAt && !doneThisConnection && sendsThisConnection === 0
+          && (Date.now() - connectAt) / 1000 > FALLBACK_WAIT_SEC) {
           connectAt = 0;
-          if (sinceSend() > SEND_DEDUPE_SEC && sinceSuccess() > SUCCESS_SUPPRESS_SEC) {
-            send('fallback после Connecting to');
-          }
+          send('fallback после Connecting to');
         }
       } catch (e) {
         dbg('ошибка опроса: ' + e.message);
@@ -392,9 +362,5 @@ module.exports = {
   sendLogin,
   GLFW_KEY_MAP,
   FALLBACK_WAIT_SEC,
-  SEND_DEDUPE_SEC,
-  FEEDBACK_WAIT_MS,
-  EARLY_ATTEMPTS,
-  SUCCESS_SUPPRESS_SEC,
-  PROMPT_GRACE_MS,
+  MAX_SENDS,
 };
