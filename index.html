@@ -51,6 +51,10 @@
           <svg viewBox="0 0 24 24"><path d="M20 7h-4V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2H4a2 2 0 00-2 2v3h20V9a2 2 0 00-2-2zM9 5h6v2H9V5zM2 14v5a2 2 0 002 2h16a2 2 0 002-2v-5h-7v3h-6v-3H2z"/></svg>
           <span>Моды</span>
         </button>
+        <button class="nav__item" data-page="capes">
+          <svg viewBox="0 0 24 24"><path d="M9 3c0 2 1.3 3 3 3s3-1 3-3h3v5c-2.5 1.2-4 3.4-4 6v7h-4v-7c0-2.6-1.5-4.8-4-6V3h3z"/></svg>
+          <span>Плащи</span>
+        </button>
         <button class="nav__item" data-page="settings">
           <svg viewBox="0 0 24 24"><path d="M19.4 13a7.8 7.8 0 000-2l2-1.6-2-3.6-2.4 1a7.6 7.6 0 00-1.8-1L14.8 3H9.2l-.5 2.8a7.6 7.6 0 00-1.8 1l-2.4-1-2 3.6L2.6 11a7.8 7.8 0 000 2l-2 1.6 2 3.6 2.4-1a7.6 7.6 0 001.8 1l.5 2.8h5.6l.5-2.8a7.6 7.6 0 001.8-1l2.4 1 2-3.6-2-1.6zM12 15.5A3.5 3.5 0 1112 8.5a3.5 3.5 0 010 7z"/></svg>
           <span>Настройки</span>
@@ -453,6 +457,16 @@
           <div class="mods-search__hint" id="modsSearchHint">Нажмите «Искать» или выберите из популярных ниже — мод скачается в папку mods.</div>
         </div>
         <div class="mods-grid" id="modsGrid"></div>
+      </section>
+
+      <!-- === Страница: Плащи === -->
+      <section class="page" id="page-capes">
+        <h2 class="page__title">Плащи</h2>
+        <div class="capes-hint card">
+          <p>Выбери плащ — он будет виден <b>всем игрокам на сервере</b>. Смена применяется при входе на сервер.</p>
+          <p class="capes-hint__note" id="capesNote"></p>
+        </div>
+        <div class="capes-grid" id="capesGrid"></div>
       </section>
 
       <!-- === Страница: Настройки === -->

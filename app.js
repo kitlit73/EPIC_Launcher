@@ -348,7 +348,74 @@ $$(".nav__item").forEach(btn => btn.addEventListener("click", () => {
   $$(".nav__item").forEach(b => b.classList.toggle("is-active", b === btn));
   $$(".page").forEach(p => p.classList.remove("is-active"));
   $("#page-" + btn.dataset.page).classList.add("is-active");
+  if (btn.dataset.page === "capes") loadCapes();
 }));
+
+/* ---------- Плащи (видны всем на сервере) ---------- */
+let capesCache = null;
+let capesLoading = false;
+
+async function loadCapes(force) {
+  if (capesLoading) return;
+  if (capesCache && !force) { renderCapes(capesCache); return; }
+  capesLoading = true;
+  const grid = $("#capesGrid");
+  if (grid) grid.innerHTML = '<div class="capes-empty">Загружаем плащи…</div>';
+  try {
+    const res = await launcher.capesList();
+    if (!res.ok) throw new Error(res.error || "Не удалось загрузить плащи");
+    capesCache = res.capes;
+    const note = $("#capesNote");
+    if (note) note.textContent = res.activeNick ? `Профиль: ${res.activeNick}` : "Войди через EPIC account, чтобы надеть плащ";
+    renderCapes(res.capes);
+  } catch (e) {
+    if (grid) grid.innerHTML = `<div class="capes-empty">✖ ${esc(e.message || "Ошибка")}</div>`;
+  } finally {
+    capesLoading = false;
+  }
+}
+
+function renderCapes(capes) {
+  const grid = $("#capesGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  if (!capes.length) {
+    grid.innerHTML = '<div class="capes-empty">Пока нет плащей</div>';
+    return;
+  }
+  for (const c of capes) {
+    const card = document.createElement("div");
+    card.className = "cape-card" + (c.mine ? " cape-card--mine" : "");
+    // плащ на силуэте: из текстуры 64x32 вырезаем спину (12,1) 10x16, зум x3
+    card.innerHTML = `
+      <div class="cape-card__stage">
+        <svg class="cape-card__figure" viewBox="0 0 32 48" aria-hidden="true">
+          <rect x="8" y="0" width="16" height="14" rx="3.5" class="fig-head"/>
+          <rect x="7" y="15" width="18" height="20" rx="3" class="fig-body"/>
+          <rect x="7" y="36" width="8" height="12" rx="2" class="fig-legs"/>
+          <rect x="17" y="36" width="8" height="12" rx="2" class="fig-legs"/>
+        </svg>
+        <div class="cape-card__cape" style="background-image:url('${esc(c.url)}')" title="${esc(c.name)}"></div>
+      </div>
+      <div class="cape-card__name">${esc(c.name)}</div>
+      <div class="cape-card__badge">${c.mine ? "✓ надет" : "надеть"}</div>`;
+    card.addEventListener("click", async () => {
+      clickSound(600);
+      try {
+        const r = await launcher.capesSelect(c.mine ? null : c.id);
+        if (!r.ok) { toast("✖ " + (r.error || "Не удалось")); return; }
+        capesCache = null;
+        loadCapes();
+        toast(c.mine
+          ? "Плащ снят — применится при следующем входе на сервер"
+          : `Плащ «${c.name}» надет — виден всем, применится при входе на сервер`, 5000);
+      } catch (e) {
+        toast("✖ " + (e.message || "Ошибка"));
+      }
+    });
+    grid.appendChild(card);
+  }
+}
 
 /* ---------- Режимы: Простой / Продвинутый ---------- */
 let appMode = localStorage.getItem("epic-mode") || "simple"; // simple | advanced

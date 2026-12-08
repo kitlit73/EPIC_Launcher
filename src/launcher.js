@@ -78,6 +78,8 @@ function buildArgs(spec, paths, opts) {
   };
 
   const jvm = [];
+  // authlib-injector: плащ/скин из профиля EPIC (одиночка + собственный вид)
+  if (opts.agentPath) jvm.push(`-javaagent:${opts.agentPath}=${opts.yggdrasilRoot || ''}`);
   // memory + modern G1GC flags
   jvm.push(`-Xmx${Math.round(ramGB)}G`, `-Xms${Math.max(1, Math.round(ramGB / 4))}G`);
   if (parseInt(spec.javaMajor, 10) >= 17 && !isLegacy(spec.id)) {

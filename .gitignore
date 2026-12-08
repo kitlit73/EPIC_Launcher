@@ -8,3 +8,5 @@ server/
 Thumbs.db
 .env
 /.env
+epic-capes-plugin/.gradle/
+epic-capes-plugin/build/

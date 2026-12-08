@@ -1,0 +1,4 @@
+# Базовый URL бэкенда лаунчера (эндпоинт GET /api/capes)
+api-url: "https://epic-launcher-server-main.layero.app"
+# Как часто опрашивать список плащей (секунды)
+poll-seconds: 15

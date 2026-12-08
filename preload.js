@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('launcher', {
   modpacksImport: () => ipcRenderer.invoke('modpacks:import'),
   onPackProgress: (cb) => ipcRenderer.on('modpacks:progress', (_e, p) => cb(p)),
   appVersion: () => ipcRenderer.invoke('app:version'),
+  capesList: () => ipcRenderer.invoke('capes:list'),
+  capesSelect: (capeId) => ipcRenderer.invoke('capes:select', { capeId }),
   getNews: () => ipcRenderer.invoke('get-news'),
   updateCheck: () => ipcRenderer.invoke('update:check'),
   updateInstall: (o) => ipcRenderer.invoke('update:install', o),

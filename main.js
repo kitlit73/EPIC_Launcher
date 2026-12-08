@@ -177,10 +177,81 @@ ipcMain.handle('account:get', async () => {
 
 ipcMain.handle('account:logout', async () => { auth.holder.clear(); return { ok: true }; });
 
+/* ---------------- Плащи (галерея + выбор, видны всем на сервере) ---------------- */
+
+const CAPES_JSON_URL = 'https://raw.githubusercontent.com/kitlit73/epic-launcher-news/main/capes.json';
+
+// Список плащей с пометкой "надет": { ok, capes: [{id, name, url, mine}], activeNick }
+ipcMain.handle('capes:list', async () => {
+  try {
+    let gallery = [];
+    try {
+      const res = await smartFetch(`${CAPES_JSON_URL}?t=${Date.now()}`,
+        { headers: { 'Cache-Control': 'no-cache' } });
+      const data = await res.json();
+      gallery = Array.isArray(data.capes) ? data.capes : [];
+    } catch {}
+    let assignments = {};
+    try { assignments = await epicAuth.capesAssignments(); } catch {}
+    let activeNick = null;
+    try { activeNick = auth.holder.listProfiles().activeNick || null; } catch {}
+    const mineUrl = activeNick ? assignments[activeNick] : null;
+    const capes = gallery.map(c => ({ ...c, mine: !!mineUrl && mineUrl === c.url }));
+    return { ok: true, capes, activeNick };
+  } catch (e) {
+    return { ok: false, error: e.message, capes: [], activeNick: null };
+  }
+});
+
+// Выбрать/снять плащ: { capeId: string | null } -> { ok, cape }
+ipcMain.handle('capes:select', async (_e, { capeId } = {}) => {
+  try {
+    const token = epicToken();
+    return { ok: true, cape: await epicAuth.capeSelect(token, capeId ?? null) };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+/* ---------------- Плащи: клиентский агент (authlib-injector) ---------------- */
+
+// Скачивает authlib-injector (один раз) и возвращает путь к нему.
+// Агент перенаправляет запросы профиля клиента на наш yggdrasil —
+// плащ виден игроку в одиночке, на любом сервере и в своём теле (F5).
+// Берём последний билд с официального сервера автора (GitHub-ссылка
+// на «latest» отдаёт 404 — фиксированного имени ассета нет).
+const AUTHLIB_LATEST_URL = 'https://authlib-injector.yushi.moe/artifact/latest.json';
+const YGGDRASIL_ROOT = 'https://epic-launcher-server-main.layero.app/yggdrasil';
+
+async function ensureAuthlibAgent() {
+  const dir = path.join(GAME_DIR, 'tools');
+  const file = path.join(dir, 'authlib-injector.jar');
+  try {
+    if (fs.existsSync(file) && fs.statSync(file).size > 100000) return file;
+  } catch {}
+  fs.mkdirSync(dir, { recursive: true });
+  const metaRes = await smartFetch(AUTHLIB_LATEST_URL, {});
+  if (!metaRes.ok) throw new Error('latest.json: HTTP ' + metaRes.status);
+  const meta = await metaRes.json();
+  const url = meta && meta.download_url;
+  if (!url) throw new Error('latest.json без download_url');
+  const res = await smartFetch(url, {});
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 100000) throw new Error('подозрительно маленький файл');
+  if (meta.checksums && meta.checksums.sha256) {
+    const sha = require('crypto').createHash('sha256').update(buf).digest('hex');
+    if (sha !== meta.checksums.sha256) throw new Error('sha256 не совпал');
+  }
+  fs.writeFileSync(file, buf);
+  console.log('[authlib] агент скачан:', file);
+  return file;
+}
+
 /* ---------------- Обратная связь (ящик предложений) ---------------- */
 
 // Токен EPIC-аккаунта из хранилища. Профили: EPIC-сессия хранится отдельно,
-// поэтому suggestions/users работают даже когда активен оффлайн-профиль.
+// поэтому suggestions/users/capes работают даже когда активен оффлайн-профиль.
 function epicToken() {
   const epic = auth.holder.getEpicAccount();
   if (epic && epic.token) return epic.token;
@@ -541,12 +612,29 @@ ipcMain.handle('game:launch', async (_e, opts) => {
     }, { libsDir, assetsDir });
     const paths = await dl.install(spec, s => send('game:status', { stage: s, percent: 86 }));
 
+    // Плащ в одиночке и у самого игрока: подключаем authlib-injector (перенаправляет
+    // запросы профиля клиента на наш бэкенд) при наличии EPIC-сессии — в том числе
+    // когда активен оффлайн-профиль (EPIC-сессия хранится отдельно; бэкенд найдёт
+    // плащ и по оффлайн-uuid ника). Если агент не скачался — запускаем без него,
+    // игра не должна ломаться.
+    let agentPath = null;
+    const epicAcc = (acc.type === 'epic' && acc.token) ? acc : auth.holder.getEpicAccount();
+    if (epicAcc && epicAcc.token) {
+      try {
+        agentPath = await ensureAuthlibAgent();
+      } catch (e) {
+        console.warn('[authlib] агент недоступен, плащ в одиночке не будет виден:', e.message);
+      }
+    }
+
     // Launch
     send('game:status', { stage: 'Запуск игры…', percent: 92 });
     const cmd = buildArgs(spec, paths, {
       auth: acc, gameDir, javaPath: javaInfo.path,
       ramGB: ramGB || 4, extraJvm: extraJvm || '', fullscreen,
       serverIp: serverHost, serverPort, librariesDir: libsDir,
+      agentPath,
+      yggdrasilRoot: YGGDRASIL_ROOT,
     });
 
 currentChild = launch(cmd, gameDir,

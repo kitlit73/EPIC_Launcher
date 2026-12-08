@@ -678,6 +678,83 @@ body[data-bg="night"] .ground {
 .mods-search__hint { font-size: 11.5px; color: var(--text-dim); margin-top: 8px; }
 .mods-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 
+/* ============ ПЛАЩИ ============ */
+.capes-hint { margin-bottom: 14px; }
+.capes-hint p { margin: 0; font-size: 13px; color: var(--text-dim); line-height: 1.5; }
+.capes-hint p b { color: var(--text); }
+.capes-hint__note { margin-top: 6px !important; font-size: 11.5px !important; opacity: .75; }
+.capes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+.capes-empty { grid-column: 1 / -1; text-align: center; color: var(--text-dim); font-size: 13px; padding: 30px 0; }
+
+.cape-card {
+  position: relative;
+  background: var(--glass); border: 1px solid var(--line);
+  border-radius: 16px; padding: 14px 12px 12px; text-align: center;
+  cursor: pointer; user-select: none; overflow: hidden;
+  transition: transform .18s, box-shadow .18s, border .18s;
+}
+.cape-card:hover { transform: translateY(-4px); box-shadow: var(--shadow), 0 0 24px rgba(var(--accent-rgb), .18); border-color: rgba(var(--accent-rgb), .55); }
+.cape-card--mine { border-color: rgba(var(--accent-rgb), .7); background: linear-gradient(180deg, rgba(var(--accent-rgb), .14), var(--glass)); }
+
+/* сцена: мягкая виньетка + «пол» */
+.cape-card__stage {
+  position: relative; height: 92px; border-radius: 11px; margin-bottom: 8px;
+  background:
+    radial-gradient(90px 60px at 50% 16%, rgba(255,255,255,.06), transparent 70%),
+    linear-gradient(180deg, rgba(255,255,255,.03), rgba(0,0,0,.28));
+  border: 1px solid rgba(255,255,255,.05);
+  overflow: hidden;
+}
+/* блик-полоска, пробегает при наведении */
+.cape-card__stage::after {
+  content: ""; position: absolute; top: -20%; left: -70%;
+  width: 45%; height: 140%; transform: rotate(18deg);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.09), transparent);
+  transition: left .55s ease;
+  pointer-events: none;
+}
+.cape-card:hover .cape-card__stage::after { left: 125%; }
+
+/* силуэт игрока со спины */
+.cape-card__figure { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); width: 44px; height: 66px; }
+.cape-card__figure .fig-head  { fill: #262d3d; }
+.cape-card__figure .fig-body  { fill: #1b2130; }
+.cape-card__figure .fig-legs  { fill: #161b27; }
+.cape-card--mine .cape-card__figure .fig-head { fill: #2c3550; }
+
+/* сам плащ: ВНЕШНЯЯ сторона (видна со спины в игре) — область текстуры (1,1) 10x16,
+   зум x3 = 30x48, слегка колышется. Область (12,1)-(21,16) — внутренняя (к спине игрока),
+   её и показывали раньше по ошибке. */
+.cape-card__cape {
+  position: absolute; left: 50%; bottom: 8px; width: 30px; height: 48px;
+  transform: translateX(-50%);
+  background-size: 192px 96px;
+  background-position: -3px -3px;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 5px rgba(0,0,0,.55));
+  transform-origin: top center;
+  animation: cape-sway 3.6s ease-in-out infinite;
+  z-index: 2;
+}
+.cape-card:hover .cape-card__cape { animation-play-state: paused; }
+@keyframes cape-sway {
+  0%, 100% { transform: translateX(-50%) rotate(0deg); }
+  50% { transform: translateX(-50%) rotate(2.4deg); }
+}
+
+.cape-card__name { font-weight: 700; font-size: 12.5px; color: var(--text); line-height: 1.3; min-height: 17px; }
+.cape-card__badge {
+  display: inline-block; margin-top: 7px; font-size: 10.5px; font-weight: 700; letter-spacing: .4px;
+  padding: 3px 10px; border-radius: 20px;
+  color: var(--text-dim); background: rgba(255,255,255,.06); border: 1px solid var(--line);
+  transition: background .18s, color .18s, border .18s;
+}
+.cape-card:hover .cape-card__badge { color: var(--accent); background: rgba(var(--accent-rgb), .16); border-color: rgba(var(--accent-rgb), .4); }
+.cape-card--mine .cape-card__badge {
+  color: var(--accent); background: rgba(var(--accent-rgb), .18); border-color: rgba(var(--accent-rgb), .5);
+}
+
 /* ============ РЈРЎРўРђРќРћР’РљРђ Р—РђР“Р РЈР—Р§РРљРћР’ (Fabric / Forge) ============ */
 .loaders { margin-bottom: 16px; }
 .loaders__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

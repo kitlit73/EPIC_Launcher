@@ -191,6 +191,24 @@ class EpicAuth {
     const data = await apiFetch('/api/users', { token });
     return data.users || [];
   }
+
+  /* ------- Плащи ------- */
+
+  /** Публичный список назначений (ник -> URL текстуры) — кто в каком плаще. */
+  async capesAssignments() {
+    const data = await apiFetch('/api/capes');
+    return data.assignments || {};
+  }
+
+  /** Выбрать/снять свой плащ (capeId null = снять). -> { ok, cape }. */
+  async capeSelect(token, capeId) {
+    if (!token) throw new Error('Войдите через EPIC account');
+    return apiFetch('/api/capes/select', {
+      method: 'POST',
+      body: { capeId: capeId ?? null },
+      token,
+    });
+  }
 }
 
 module.exports = { EpicAuth, API_URL };

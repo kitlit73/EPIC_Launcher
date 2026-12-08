@@ -34,7 +34,7 @@ const path = require('path');
 const FALLBACK_WAIT_SEC = 20; // фолбэк: сервер молчит в чате 20 c → одна отправка
 const SPAWN_RETRIES = 3;
 const POLL_MS = 200;
-const MAX_SENDS = 3;          // макс. отправок на одно подключение (3 попытки LimboAuth)
+const MAX_SENDS = 1;          // РОВНО одна отправка на подключение (без ретраев)
 
 // строка-запрос авторизации: [CHAT] + /login|/register + Auth/>> (свои
 // сообщения в чате вида "[CHAT] <ник> /login xxx" не содержат Auth/>>)
@@ -160,9 +160,10 @@ function buildSendScript(chatKey) {
     '$scan = [int]' + chatKey.scan,
     '[U32]::PostMessage($hwnd, 0x100, [IntPtr]$vk, [IntPtr](($scan -shl 16) -bor 1)) | Out-Null',
     '[U32]::PostMessage($hwnd, 0x101, [IntPtr]$vk, [IntPtr](($scan -shl 16) -bor 0xC0000000)) | Out-Null',
-    '# 2) ждём тик игры: MC открывает чат в тике (~50 мс), события char с',
-    '#    screen==null выбрасываются — текст нужно слать ПОСЛЕ открытия',
-    'Start-Sleep -Milliseconds 100',
+    '# 2) ждём открытие экрана чата: MC открывает чат в тике (~50 мс), события',
+    '#    char при screen==null выбрасываются. 350 мс = ~7 тиков — гарантия,',
+    '#    что экран уже есть и команда дойдёт всегда (100 мс было нестабильно).',
+    'Start-Sleep -Milliseconds 350',
     '# 3) страховка-бэкспейс (поле пустое — no-op; чистит случайный мусор от',
     '#    раскладки) + текст + Enter одним пакетом ~10 мс — чат виден 2-3 кадра',
     '[U32]::PostMessage($hwnd, 0x100, [IntPtr]0x08, [IntPtr](0x0E0001)) | Out-Null',
