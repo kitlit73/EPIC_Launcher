@@ -6,6 +6,9 @@ import com.google.gson.JsonObject;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -53,10 +56,24 @@ public final class EpicCapesPlugin extends JavaPlugin implements Listener {
         pollSeconds = Math.max(5, getConfig().getLong("poll-seconds", 15));
 
         Bukkit.getPluginManager().registerEvents(this, this);
+        if (getCommand("capes") != null) getCommand("capes").setExecutor(this);
         // первый опрос через 2 с, дальше по расписанию (всё в async-потоке)
         Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::refreshCapes,
                 40L, pollSeconds * 20L);
         // в консоль пишем только при проблемах (см. refreshCapes / onPreLogin)
+    }
+
+    /** /capes — статус плагина прямо в игре (диагностика без консоли хостинга). */
+    @Override
+    public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        sender.sendMessage("EPIC_Capes: в списке " + capes.size() + " плащ(ев), api " + apiUrl + "/api/capes");
+        if (sender instanceof Player) {
+            String url = capes.get(((Player) sender).getName().toLowerCase());
+            sender.sendMessage(url != null
+                    ? "Твой плащ: " + url
+                    : "Тебе плащ не назначен — выбери его во вкладке «Плащи» лаунчера");
+        }
+        return true;
     }
 
     @Override
@@ -73,7 +90,7 @@ public final class EpicCapesPlugin extends JavaPlugin implements Listener {
         if (capeUrl == null) return;
         try {
             PlayerProfile profile = event.getPlayerProfile();
-            String textures = buildTexturesValue(profile.getId(), nick, capeUrl);
+            String textures = buildTexturesValue(profile, nick, capeUrl);
             // снять старое свойство textures и поставить наше (SKIN сохранён)
             profile.removeProperty("textures");
             profile.setProperty(new ProfileProperty("textures", textures));
@@ -83,13 +100,32 @@ public final class EpicCapesPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    /** value свойства textures: SKIN из текущего профиля (если был) + наш CAPE. */
-    private String buildTexturesValue(java.util.UUID id, String nick, String capeUrl) throws IOException {
+    /** value свойства textures: существующие текстуры профиля (SKIN и пр.) + наш CAPE. */
+    private String buildTexturesValue(PlayerProfile profile, String nick, String capeUrl) throws IOException {
         JsonObject textures = new JsonObject();
+        // у Paper-профиля нет getProperty — ищем textures в наборе свойств
+        ProfileProperty old = null;
+        for (ProfileProperty p : profile.getProperties()) {
+            if ("textures".equals(p.getName())) { old = p; break; }
+        }
+        if (old != null && old.getValue() != null && !old.getValue().isEmpty()) {
+            try {
+                JsonObject prev = GSON.fromJson(
+                        new String(Base64.getDecoder().decode(old.getValue()), StandardCharsets.UTF_8),
+                        JsonObject.class);
+                JsonObject prevTex = prev != null ? prev.getAsJsonObject("textures") : null;
+                if (prevTex != null) {
+                    if (prevTex.has("SKIN")) textures.add("SKIN", prevTex.get("SKIN"));
+                    if (prevTex.has("ELYTRA")) textures.add("ELYTRA", prevTex.get("ELYTRA"));
+                }
+            } catch (Exception ignored) {
+                // битое чужое свойство не должно мешать плащу
+            }
+        }
         JsonObject capeObj = new JsonObject();
         capeObj.addProperty("url", capeUrl);
         textures.add("CAPE", capeObj);
-        return wrapTextures(id, nick, textures);
+        return wrapTextures(profile.getId(), nick, textures);
     }
 
     /** Оборачивает textures в формат свойства Mojang и кодирует в base64. */
