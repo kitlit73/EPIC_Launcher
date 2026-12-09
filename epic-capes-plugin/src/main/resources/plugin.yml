@@ -1,9 +1,9 @@
-name: EPIC_Capes
-version: 1.1.0
+﻿name: EPIC_Capes
+version: 1.2.0
 main: ru.epic.capes.EpicCapesPlugin
 api-version: '1.20'
 description: Плащи от лаунчера EPIC (видны всем)
 commands:
   capes:
-    description: Статус плащей EPIC (сколько загружено, какой у тебя)
-    usage: /capes
+    description: Статус плащей EPIC; /capes apply <ник> — применить живому игроку
+    usage: /capes [apply <ник>]
