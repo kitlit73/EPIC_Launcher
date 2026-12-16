@@ -59,7 +59,7 @@ public final class EpicCapesPlugin extends JavaPlugin implements Listener {
     public void onEnable() {
         saveDefaultConfig();
         apiUrl = trimTrailingSlash(getConfig().getString("api-url",
-                "https://epic-launcher-server-main.layero.app"));
+                "https://epic-launcher-server-kirillzabir1-hgax.onreza.app"));
         pollSeconds = Math.max(5, getConfig().getLong("poll-seconds", 15));
         verbose = getConfig().getBoolean("verbose", false);
 

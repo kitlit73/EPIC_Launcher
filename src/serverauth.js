@@ -1,20 +1,25 @@
 'use strict';
 /*
- * Авто-вход на сервере (LimboAuth / AuthMe и т.п.), v3.
+ * Авто-вход на сервере (LimboAuth / AuthMe и т.п.), v7.
  *
- *   - СЛЕЖЕНИЕ ЗА ЛОГОМ — в самом лаунчере (Node, опрос 0.2 c). ОДНА
- *     отправка на подключение:
- *       1) "Connecting to <host>" (любое подключение) — сброс состояния.
+ *   - СЛЕЖЕНИЕ ЗА ЛОГОМ — в самом лаунчере (Node, опрос 0.2 c). Чтение
+ *     начинается С КОНЦА существующего лога (старый хвост прошлой сессии
+ *     игнорируется — иначе фантомные триггеры сразу после запуска игры),
+ *     усыхание файла (игра обрезает latest.log) сбрасывает позицию в 0.
+ *     РОВНО ОДНА успешная отправка на подключение:
+ *       1) "Connecting to <host>" — сброс состояния подключения.
  *       2) запрос сервера: "[CHAT] ... /login|/register" (строка запроса
  *          содержит Auth/>> — СВОИ сообщения вида "<ник> /login ..." не
  *          триггерят) → ОДНА отправка.
  *       3) ответ сервера: любая [CHAT]-строка БЕЗ /login (успех, «уже
  *          авторизованы», ошибка) → ПОЛНАЯ ОСТАНОВКА до следующего
- *          подключения (никаких повторов, пока игрок общается в чате).
- *       4) повторный запрос сервера (переспросил = прошлый ввод не прошёл,
- *          макс. 3 попытки LimboAuth) → ещё одна отправка.
- *       5) фолбэк: сервер 20 c молчит в чате (плагин без запроса) → одна
- *          отправка.
+ *          подключения.
+ *       4) отправка считается состоявшейся только при коде 0 скрипта
+ *          (окно найдено и ввод ушёл); неудавшаяся (окно не найдено,
+ *          код 1/2) бюджет не тратит — следующий запрос сервера повторит.
+ *       ФОЛБЭК УБРАН (v7): он отправлял пароль при КАЖДОМ переподключении,
+ *       когда сервер не переспрашивал (сессия по IP жива) — и пароль
+ *       светился в чате. Если сервер не спрашивает — логин не нужен.
  *   - ОТПРАВКА — короткоживущий PowerShell (1-2 c), почти невидимая:
  *     окно игры по PID (MainWindowHandle, иначе самое крупное видимое окно
  *     процесса с заголовком), БЕЗ перехвата фокуса (не дёргает окно, играет
@@ -31,10 +36,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const FALLBACK_WAIT_SEC = 20; // фолбэк: сервер молчит в чате 20 c → одна отправка
 const SPAWN_RETRIES = 3;
 const POLL_MS = 200;
-const MAX_SENDS = 1;          // РОВНО одна отправка на подключение (без ретраев)
+const MAX_SENDS = 1;          // успешных отправок на подключение — ровно одна
+const MAX_ATTEMPTS = 3;       // всего попыток на подключение (неудавшиеся тоже)
 
 // строка-запрос авторизации: [CHAT] + /login|/register + Auth/>> (свои
 // сообщения в чате вида "[CHAT] <ник> /login xxx" не содержат Auth/>>)
@@ -257,10 +262,18 @@ function scheduleServerAuth(password, logFile, gamePid) {
       return false;
     }
 
+    // начинаем читать С КОНЦА текущего лога: в нём хвост ПРОШЛОЙ сессии
+    // (Connecting to, запрос логина) — иначе фантомные триггеры сразу после
+    // запуска игры. Позиция в СИМВОЛАХ (читаем utf8-строкой; statSync().size
+    // даёт байты — на логе с кириллицей они не совпадают). Игра обрежет
+    // latest.log — усыхание файла сбросит позицию в 0.
     let pos = 0;
+    try { if (fs.existsSync(logFile)) pos = fs.readFileSync(logFile, 'utf8').length; } catch (e) { pos = 0; }
+    dbg('чтение лога с позиции ' + pos + ' (старый хвост прошлой сессии пропущен)');
     let connectAt = 0;
     let lastConnectingAt = 0;
-    let sendsThisConnection = 0; // отправки на текущее подключение (макс MAX_SENDS)
+    let sendsThisConnection = 0;   // УСПЕШНЫЕ отправки на подключение (макс MAX_SENDS)
+    let attemptsThisConnection = 0; // все попытки (включая неудавшиеся), макс MAX_ATTEMPTS
     let doneThisConnection = false; // сервер ответил (не запросом) — стоп до переподключения
     let promptPending = false;
     let inflight = null;       // выполняющийся sendLogin — отправки строго по очереди
@@ -273,9 +286,20 @@ function scheduleServerAuth(password, logFile, gamePid) {
     const send = (why) => {
       const doSend = () => {
         if (stopped || !alive()) return;
-        sendsThisConnection++;
-        dbg('отправка /login (' + why + '), попытка ' + sendsThisConnection + '/' + MAX_SENDS + ' на этом подключении');
-        inflight = sendLogin(password, gamePid, chatKey, sendFile).then(() => { inflight = null; });
+        if (attemptsThisConnection >= MAX_ATTEMPTS) {
+          dbg('лимит попыток на подключении исчерпан (' + MAX_ATTEMPTS + ')');
+          return;
+        }
+        attemptsThisConnection++;
+        dbg('отправка /login (' + why + '), попытка ' + attemptsThisConnection + '/' + MAX_ATTEMPTS + ' на этом подключении');
+        inflight = sendLogin(password, gamePid, chatKey, sendFile).then((code) => {
+          inflight = null;
+          if (code === 0) {
+            sendsThisConnection++; // засчитана только реально отправленная
+          } else {
+            dbg('отправка не состоялась (код ' + code + ') — бюджет подключения не потрачен');
+          }
+        });
       };
       if (inflight) { inflight.then(doSend); } else { doSend(); }
     };
@@ -312,7 +336,8 @@ function scheduleServerAuth(password, logFile, gamePid) {
                 } else if (line.includes('[CHAT]')) {
                   if (PROMPT_RE.test(line) && PROMPT_EXTRA_RE.test(line)) {
                     // запрос авторизации от сервера
-                    if (!doneThisConnection && sendsThisConnection < MAX_SENDS) {
+                    if (!doneThisConnection && sendsThisConnection < MAX_SENDS
+                      && attemptsThisConnection < MAX_ATTEMPTS) {
                       if (!promptPending) dbg('триггер: [CHAT]-запрос авторизации');
                       promptPending = true;
                     } else if (doneThisConnection) {
@@ -337,12 +362,9 @@ function scheduleServerAuth(password, logFile, gamePid) {
           connectAt = 0;
           if (!inflight) send('запрос сервера [CHAT]');
         }
-        // фолбэк: сервер молчит в чате (плагин без запроса) — одна отправка
-        else if (connectAt && !doneThisConnection && sendsThisConnection === 0
-          && (Date.now() - connectAt) / 1000 > FALLBACK_WAIT_SEC) {
-          connectAt = 0;
-          send('fallback после Connecting to');
-        }
+        // фолбэк УБРАН (v7): при переподключении сервер обычно не переспрашивает
+        // (сессия по IP жива), а фолбэк отправлял пароль — он светился в чате.
+        // Если сервер не спросил — логин не требуется.
       } catch (e) {
         dbg('ошибка опроса: ' + e.message);
       }
@@ -362,6 +384,6 @@ module.exports = {
   scheduleServerAuth,
   sendLogin,
   GLFW_KEY_MAP,
-  FALLBACK_WAIT_SEC,
   MAX_SENDS,
+  MAX_ATTEMPTS,
 };

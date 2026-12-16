@@ -1,5 +1,5 @@
 ﻿# Базовый URL бэкенда лаунчера (эндпоинт GET /api/capes)
-api-url: "https://epic-launcher-server-main.layero.app"
+api-url: "https://epic-launcher-server-kirillzabir1-hgax.onreza.app"
 # Как часто опрашивать список плащей (секунды)
 poll-seconds: 15
 # Подробные логи в консоль (обновление списка, применения плащей).

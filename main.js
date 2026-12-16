@@ -221,7 +221,7 @@ ipcMain.handle('capes:select', async (_e, { capeId } = {}) => {
 // Берём последний билд с официального сервера автора (GitHub-ссылка
 // на «latest» отдаёт 404 — фиксированного имени ассета нет).
 const AUTHLIB_LATEST_URL = 'https://authlib-injector.yushi.moe/artifact/latest.json';
-const YGGDRASIL_ROOT = 'https://epic-launcher-server-main.layero.app/yggdrasil';
+const YGGDRASIL_ROOT = 'https://epic-launcher-server-kirillzabir1-hgax.onreza.app/yggdrasil';
 
 async function ensureAuthlibAgent() {
   const dir = path.join(GAME_DIR, 'tools');

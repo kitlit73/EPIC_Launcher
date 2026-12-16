@@ -12,14 +12,14 @@
  *   GET  /health                                    -> 200 { ok: true }
  *
  * Базовый URL: переменная EPIC_API_URL (можно задать в корневом .env),
- * по умолчанию — адрес Render-сервиса.
+ * по умолчанию — адрес onreza-сервиса.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { smartFetch } = require('./net');
 
-const DEFAULT_API_URL = 'https://epic-launcher-server-main.layero.app';
+const DEFAULT_API_URL = 'https://epic-launcher-server-kirillzabir1-hgax.onreza.app';
 
 // Читаем EPIC_API_URL из корневого .env (если задан) — так же, как раньше
 // читался DATABASE_URL. Значение в .env перекрывает дефолт, переменная
